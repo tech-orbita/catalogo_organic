@@ -209,17 +209,6 @@ export function buildStructuredQuoteMessage(
     }
   }
 
-  if (unavailableItems.length > 0) {
-    lines.push("", "*Productos no disponibles*");
-    for (const item of unavailableItems) {
-      const variantLabel = compactVariantLabel(item.variant_label);
-      const label = variantLabel
-        ? `${item.product_name} (${variantLabel})`
-        : item.product_name;
-      lines.push(`- ${label} ×${item.quantity}`);
-    }
-  }
-
   if (order.delivery_method === "domicilio") {
     lines.push(
       "",
@@ -231,6 +220,18 @@ export function buildStructuredQuoteMessage(
   } else {
     lines.push("", `*Total: ${formatQuotePrice(total)}*`);
   }
+
+  if (unavailableItems.length > 0) {
+    lines.push("", "*PRODUCTOS NO DISPONIBLES*");
+    for (const item of unavailableItems) {
+      const variantLabel = compactVariantLabel(item.variant_label);
+      const label = variantLabel
+        ? `${item.product_name} (${variantLabel})`
+        : item.product_name;
+      lines.push(`- ${label} ×${item.quantity}`);
+    }
+  }
+
   if (quoteNote) lines.push("", "*Notas de la cotización*", quoteNote);
   if (options.closingLines) {
     if (options.closingLines.length > 0) lines.push("", ...options.closingLines);

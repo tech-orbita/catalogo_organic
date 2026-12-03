@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  normalizePhoneForCrm,
   triggerCrmNewOrderNotificationWorkflow,
   triggerCrmOrdersGroupWorkflow,
   upsertCrmContact,
@@ -9,6 +10,9 @@ import type { DeliveryMethod, OrderQuoteItem } from "@/lib/types";
 
 /** Contacto de Órbita del grupo "Domicilio Órganic"; ORBITA_ORDERS_GROUP_CONTACT_ID lo reemplaza. */
 const DEFAULT_ORDERS_GROUP_CONTACT_ID = "72jZuNAuZrzHccn5JWir";
+const JULY_20_WHATSAPP = "+573508811340";
+// Instancia de logística (+57 350 881 1341) en GoGHL de Organic Nails.
+const LOGISTICS_WHATSAPP_OVERRIDE = "{ WA#3 }";
 
 export interface AcceptedQuoteOrder {
   id: string;
@@ -82,7 +86,21 @@ const ACCEPTED_QUOTE_HEADING = "*✅ Cotización aprobada por el cliente*";
 async function buildQuoteBody(order: AcceptedQuoteOrder, supabase: SupabaseClient) {
   const sentQuote = order.quote_message?.trim();
   if (sentQuote) {
-    return sentQuote
+    const sections = sentQuote.split("\n\n");
+    const unavailableIndex = sections.findIndex((section) =>
+      section.startsWith("*Productos no disponibles*\n")
+    );
+    const values = sections[unavailableIndex + 1];
+    if (unavailableIndex >= 0 && /(?:^|\n)\*Total: [^\n]+\*$/.test(values ?? "")) {
+      const unavailable = sections[unavailableIndex].replace(
+        "*Productos no disponibles*",
+        "*PRODUCTOS NO DISPONIBLES*"
+      );
+      sections.splice(unavailableIndex, 2, values, unavailable);
+    }
+
+    return sections
+      .join("\n\n")
       .split("\n")
       .filter((line) => !/responde\s+APROBAR\s+o\s+RECHAZAR/i.test(line))
       .join("\n")
@@ -133,12 +151,17 @@ async function buildQuoteBody(order: AcceptedQuoteOrder, supabase: SupabaseClien
 }
 
 async function notifyLocation(name: string, phone: string, message: string) {
+  const destination = normalizePhoneForCrm(phone, "57");
   const contactId = await upsertCrmContact({
     name: `Sede ${name}`,
-    phone,
+    phone: destination,
     source: "Alertas operativas - catálogo virtual",
   });
-  await triggerCrmNewOrderNotificationWorkflow(contactId, message);
+  // El contacto de 20 de Julio puede heredar una etiqueta wa: de otra sede.
+  const notification = destination === JULY_20_WHATSAPP
+    ? `${message}\n\n${LOGISTICS_WHATSAPP_OVERRIDE}`
+    : message;
+  await triggerCrmNewOrderNotificationWorkflow(contactId, notification);
 }
 
 /**

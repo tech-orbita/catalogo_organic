@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { getCategoryTree, getProducts, getStoreSettings } from "@/lib/data/queries";
+import { DATA_POLICY_PATH } from "@/lib/data-policy";
 import { Header } from "@/components/storefront/Header";
 import { CategoryChips } from "@/components/storefront/CategoryChips";
 import { CatalogSearch } from "@/components/storefront/CatalogSearch";
@@ -55,7 +57,13 @@ export default async function Home({
       </main>
 
       <footer className="border-t border-slate-200 bg-white px-4 py-7 text-center text-xs text-slate-500">
-        {settings.store_name} · Catálogo impulsado por Órbita IA
+        <Link
+          href={DATA_POLICY_PATH}
+          className="font-semibold text-brand-dark underline underline-offset-4"
+        >
+          Política de tratamiento de datos
+        </Link>
+        <p className="mt-2">{settings.store_name} · Catálogo impulsado por Órbita IA</p>
       </footer>
     </div>
   );

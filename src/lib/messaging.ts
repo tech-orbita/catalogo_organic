@@ -1,9 +1,9 @@
 import { formatCOP } from "@/lib/currency";
+import { DATA_POLICY_URL } from "@/lib/data-policy";
 import { sanitizeInteractiveMessageText } from "@/lib/interactive-message";
 import type { DeliveryMethod, OrderQuoteItem, OrderWithItems } from "@/lib/types";
 
 export const DELIVERY_MINIMUM_SUBTOTAL = 50_000;
-export const DATA_POLICY_URL = "https://Tyc.puntosorganic.com";
 
 function formatQuotePrice(value: number): string {
   return `$ ${Math.round(value).toLocaleString("es-CO")}`;

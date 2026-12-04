@@ -6,7 +6,8 @@ import clsx from "clsx";
 import { ArrowLeft, MapPin } from "lucide-react";
 import { useCart } from "@/context/cart-context";
 import { formatCOP } from "@/lib/currency";
-import { DATA_POLICY_URL, DELIVERY_MINIMUM_SUBTOTAL } from "@/lib/messaging";
+import { DATA_POLICY_PATH } from "@/lib/data-policy";
+import { DELIVERY_MINIMUM_SUBTOTAL } from "@/lib/messaging";
 import { createOrder } from "@/actions/orders";
 import { useToast } from "@/components/ui/Toast";
 import type { DeliveryMethod, StoreLocation } from "@/lib/types";
@@ -389,14 +390,14 @@ export function CheckoutForm({
           />
           <span>
             Acepto la{" "}
-            <a
-              href={DATA_POLICY_URL}
+            <Link
+              href={DATA_POLICY_PATH}
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-brand underline underline-offset-2"
             >
               política de tratamiento de datos
-            </a>
+            </Link>
             . Se abrirá en otra pestaña para conservar este formulario.
           </span>
         </label>

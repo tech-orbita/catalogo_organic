@@ -47,7 +47,7 @@ function normalizeLocationName(value: string) {
 }
 
 /**
- * Sedes que reciben sus pedidos directamente, también los de domicilio que
+ * Sedes que reciben sus pedidos directamente, también los envíos que
  * llegan por su línea. Por defecto, la sede 20 de Julio.
  */
 export function isDirectNotificationLocation(name: string | null | undefined) {
@@ -167,8 +167,8 @@ async function notifyLocation(name: string, phone: string, message: string) {
 /**
  * Avisa quién debe preparar un pedido con cotización aceptada:
  * - Recoger: la sede elegida.
- * - Domicilio que llegó por la línea de una sede directa (20 de Julio): esa sede.
- * - Resto de domicilios: el grupo de WhatsApp de domicilios.
+ * - Envío que llegó por la línea de una sede directa (20 de Julio): esa sede.
+ * - Resto de envíos: el grupo de WhatsApp de domicilios.
  * Devuelve a quién se avisó.
  */
 export async function notifyAcceptedQuote(
@@ -177,7 +177,7 @@ export async function notifyAcceptedQuote(
 ): Promise<string> {
   const message = await buildAcceptedQuoteMessage(order, supabase);
 
-  if (order.delivery_method !== "domicilio") {
+  if (order.delivery_method === "recoger") {
     const phone = order.location_whatsapp_snapshot?.trim();
     const name = order.location_name_snapshot?.trim();
     if (!phone || !name) {

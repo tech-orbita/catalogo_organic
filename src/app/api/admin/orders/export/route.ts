@@ -2,7 +2,7 @@ import * as XLSX from "xlsx";
 import { NextRequest, NextResponse } from "next/server";
 import { getDashboardRole } from "@/lib/auth/access";
 import { createClient } from "@/lib/supabase/server";
-import { ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "@/lib/types";
+import { DELIVERY_METHOD_LABELS, ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "@/lib/types";
 import type { Order, OrderStatus, PaymentStatus } from "@/lib/types";
 
 const PAGE_SIZE = 1_000;
@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
     "TELÉFONO": order.customer_phone,
     CORREO: order.customer_email ?? "",
     ORIGEN: order.sales_origin_label ?? (order.order_source === "asesor" ? "Asesor" : "Catálogo virtual"),
-    MODALIDAD: order.delivery_method === "domicilio" ? "Domicilio" : "Recoger en tienda",
+    MODALIDAD: DELIVERY_METHOD_LABELS[order.delivery_method],
     SEDE: order.location_name_snapshot ?? "",
     "DIRECCIÓN": order.address ?? "",
     BARRIO: order.neighborhood ?? "",

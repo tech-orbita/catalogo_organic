@@ -1,4 +1,16 @@
-export type DeliveryMethod = "domicilio" | "recoger";
+export const DELIVERY_METHODS = ["domicilio", "recoger", "transportadora"] as const;
+
+export type DeliveryMethod = (typeof DELIVERY_METHODS)[number];
+
+export const DELIVERY_METHOD_LABELS: Record<DeliveryMethod, string> = {
+  domicilio: "Domicilio",
+  recoger: "Recoger en tienda",
+  transportadora: "Envío por transportadora",
+};
+
+export function hasDeliveryAddress(method: DeliveryMethod): boolean {
+  return method === "domicilio" || method === "transportadora";
+}
 
 export type OrderStatus =
   | "pedido_realizado"

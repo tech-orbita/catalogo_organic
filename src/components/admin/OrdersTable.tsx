@@ -8,7 +8,7 @@ import { updateOrderStatus } from "@/actions/orders";
 import { useToast } from "@/components/ui/Toast";
 import { formatCOP } from "@/lib/currency";
 import { NEXT_ORDER_STAGE, canMoveToStatus } from "@/lib/order-stages";
-import { ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "@/lib/types";
+import { DELIVERY_METHOD_LABELS, ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "@/lib/types";
 import type { Order, OrderStatus, PaymentStatus } from "@/lib/types";
 import type { StoreLocation } from "@/lib/types";
 
@@ -142,7 +142,7 @@ export function OrdersTable({
                 </td>
                 <td className="p-3">{order.customer_name}</td>
                 <td className="p-3 text-black/50">
-                  <span className="capitalize">{order.delivery_method}</span>
+                  <span>{DELIVERY_METHOD_LABELS[order.delivery_method]}</span>
                   {order.location_name_snapshot && (
                     <span className="mt-0.5 block text-xs text-orbita-cyan-dark">
                       {order.location_name_snapshot}

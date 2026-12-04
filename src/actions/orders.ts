@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeCatalogName } from "@/lib/catalog-name";
+import { slugify } from "@/lib/slugify";
 import { canAccessOrders, getDashboardRole } from "@/lib/auth/access";
 import { ACCEPTANCE_REQUIRED_MESSAGE, canMoveToStatus, sendsToPreparation } from "@/lib/order-stages";
 import { isDirectNotificationLocation, notifyAcceptedQuote } from "@/lib/orders-group-notification";
@@ -32,6 +33,8 @@ import {
   DELIVERY_MINIMUM_SUBTOTAL,
 } from "@/lib/messaging";
 import {
+  DELIVERY_METHODS,
+  hasDeliveryAddress,
   ORDER_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
   type CartItem,
@@ -212,14 +215,25 @@ function validateCustomer(input: Omit<CreateOrderInput, "items">): string | null
   if (input.customerEmail?.trim() && !/^\S+@\S+\.\S+$/.test(input.customerEmail.trim())) {
     return "El correo electrónico no es válido.";
   }
-  if (input.deliveryMethod === "domicilio" && !input.address?.trim()) {
-    return "La dirección es obligatoria para domicilio.";
+  if (!DELIVERY_METHODS.includes(input.deliveryMethod)) return "El método de entrega no es válido.";
+  if (!hasDeliveryAddress(input.deliveryMethod)) return null;
+
+  if (!input.address?.trim()) {
+    return "La dirección de entrega es obligatoria.";
   }
-  if (input.deliveryMethod === "domicilio" && !input.neighborhood?.trim()) {
-    return "El barrio es obligatorio para domicilio.";
+  if (!input.neighborhood?.trim()) {
+    return "El barrio de entrega es obligatorio.";
   }
-  if (input.deliveryMethod === "domicilio" && !input.addressDetails?.trim()) {
-    return "Las indicaciones para llegar son obligatorias para domicilio.";
+  if (!input.addressDetails?.trim()) {
+    return "Las indicaciones para llegar son obligatorias.";
+  }
+  if (input.deliveryMethod === "transportadora") {
+    const city = input.city?.trim();
+    if (!city) return "La ciudad o municipio es obligatorio para el envío por transportadora.";
+    if (!input.department?.trim()) return "El departamento es obligatorio para el envío por transportadora.";
+    if (/^(?:santa-?fe-de-)?bogota(?:-|$)/.test(slugify(city))) {
+      return "El envío por transportadora es para destinos fuera de Bogotá. Para Bogotá, selecciona Domicilio.";
+    }
   }
   return null;
 }
@@ -696,10 +710,11 @@ async function sendCreatedOrderNotifications(input: {
     warnings.push("No se pudo enviar la confirmación porque el contacto no quedó sincronizado.");
   }
 
-  // Los domicilios que llegan por la línea de una sede directa (20 de Julio) se
+  // Los envíos que llegan por la línea de una sede directa (20 de Julio) se
   // avisan a esa sede; el resto va al centro logístico.
+  const shipsToAddress = hasDeliveryAddress(input.customer.deliveryMethod);
   let directOriginLocation: { name: string; whatsapp_number: string } | null = null;
-  if (input.customer.deliveryMethod === "domicilio" && isDirectNotificationLocation(input.salesOriginLabel)) {
+  if (shipsToAddress && isDirectNotificationLocation(input.salesOriginLabel)) {
     const supabase = await createClient();
     const { data } = await supabase
       .from("store_locations")
@@ -711,7 +726,7 @@ async function sendCreatedOrderNotifications(input: {
 
   const operationalRecipient = directOriginLocation
     ? { name: `Sede ${directOriginLocation.name}`, phone: directOriginLocation.whatsapp_number }
-    : input.customer.deliveryMethod === "domicilio"
+    : shipsToAddress
       ? {
           name: "Centro logístico domicilios",
           phone: process.env.ORBITA_LOGISTICS_WHATSAPP_NUMBER?.trim() || "3508811341",
@@ -1173,9 +1188,9 @@ export async function triggerOrderQuoteWorkflow(
 
   const requestedDeliveryFee = Number(input.deliveryFee);
   if (!Number.isFinite(requestedDeliveryFee) || requestedDeliveryFee < 0 || requestedDeliveryFee > 100_000_000) {
-    return { error: "El costo del domicilio no es válido." };
+    return { error: "El costo de envío no es válido." };
   }
-  const deliveryFee = order.delivery_method === "domicilio" ? requestedDeliveryFee : 0;
+  const deliveryFee = hasDeliveryAddress(order.delivery_method) ? requestedDeliveryFee : 0;
   const quoteItems: OrderQuoteItem[] = resolved.items.map((item, index) => ({
     product_id: item.productId || null,
     variant_id: item.variantId,

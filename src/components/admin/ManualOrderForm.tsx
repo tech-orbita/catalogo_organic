@@ -7,6 +7,7 @@ import clsx from "clsx";
 import { createManualOrder } from "@/actions/orders";
 import { useToast } from "@/components/ui/Toast";
 import { formatCOP } from "@/lib/currency";
+import { DELIVERY_METHOD_LABELS, DELIVERY_METHODS, hasDeliveryAddress } from "@/lib/types";
 import type { CrmContactSearchResult, DeliveryMethod, StoreLocation } from "@/lib/types";
 
 export interface ManualOrderCatalogOption {
@@ -349,6 +350,7 @@ export function ManualOrderForm({
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>("domicilio");
+  const shipsToAddress = hasDeliveryAddress(deliveryMethod);
   const [locationId, setLocationId] = useState(locations.length === 1 ? locations[0].id : "");
   const [address, setAddress] = useState("");
   const [neighborhood, setNeighborhood] = useState("");
@@ -384,11 +386,6 @@ export function ManualOrderForm({
       optionKey,
       unitPrice: option ? String(option.unitPrice) : "",
     });
-  }
-
-  function chooseDeliveryMethod(method: DeliveryMethod) {
-    setDeliveryMethod(method);
-    if (method === "domicilio") setLocationId("");
   }
 
   function selectCrmContact(contact: CrmContactSearchResult) {
@@ -428,11 +425,11 @@ export function ManualOrderForm({
       customerEmail,
       locationId: deliveryMethod === "recoger" ? locationId || undefined : undefined,
       deliveryMethod,
-      address: deliveryMethod === "domicilio" ? address : undefined,
-      neighborhood: deliveryMethod === "domicilio" ? neighborhood : undefined,
-      addressDetails: deliveryMethod === "domicilio" ? addressDetails : undefined,
-      city: deliveryMethod === "domicilio" ? city : undefined,
-      department: deliveryMethod === "domicilio" ? department : undefined,
+      address: shipsToAddress ? address : undefined,
+      neighborhood: shipsToAddress ? neighborhood : undefined,
+      addressDetails: shipsToAddress ? addressDetails : undefined,
+      city: shipsToAddress ? city : undefined,
+      department: shipsToAddress ? department : undefined,
       notes,
       items,
     });
@@ -581,20 +578,22 @@ export function ManualOrderForm({
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
           <h2 className="mb-4 font-semibold text-slate-950">Entrega</h2>
-          <div className="grid grid-cols-2 gap-2">
-            {(["domicilio", "recoger"] as DeliveryMethod[]).map((method) => (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {DELIVERY_METHODS.map((method) => (
               <button
                 key={method}
                 type="button"
-                onClick={() => chooseDeliveryMethod(method)}
+                aria-pressed={deliveryMethod === method}
+                onClick={() => setDeliveryMethod(method)}
                 className={clsx(
                   "rounded-xl border px-3 py-2.5 text-sm font-semibold",
+                  method === "transportadora" && "col-span-2 sm:col-span-1",
                   deliveryMethod === method
                     ? "border-brand bg-brand-light text-brand"
                     : "border-slate-200 text-slate-500"
                 )}
               >
-                {method === "domicilio" ? "Domicilio" : "Recoger en tienda"}
+                {DELIVERY_METHOD_LABELS[method]}
               </button>
             ))}
           </div>
@@ -618,7 +617,7 @@ export function ManualOrderForm({
             </label>
           )}
 
-          {deliveryMethod === "domicilio" && (
+          {shipsToAddress && (
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <label className="text-xs font-medium text-slate-600 sm:col-span-2">
                 Dirección
@@ -649,8 +648,9 @@ export function ManualOrderForm({
                 />
               </label>
               <label className="text-xs font-medium text-slate-600">
-                Ciudad
+                Ciudad o municipio
                 <input
+                  required={deliveryMethod === "transportadora"}
                   value={city}
                   onChange={(event) => setCity(event.target.value)}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-brand"
@@ -659,6 +659,7 @@ export function ManualOrderForm({
               <label className="text-xs font-medium text-slate-600">
                 Departamento
                 <input
+                  required={deliveryMethod === "transportadora"}
                   value={department}
                   onChange={(event) => setDepartment(event.target.value)}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-brand"

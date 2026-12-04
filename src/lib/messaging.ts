@@ -1,6 +1,7 @@
 import { formatCOP } from "@/lib/currency";
 import { DATA_POLICY_URL } from "@/lib/data-policy";
 import { sanitizeInteractiveMessageText } from "@/lib/interactive-message";
+import { DELIVERY_METHOD_LABELS, hasDeliveryAddress } from "@/lib/types";
 import type { DeliveryMethod, OrderQuoteItem, OrderWithItems } from "@/lib/types";
 
 export const DELIVERY_MINIMUM_SUBTOTAL = 50_000;
@@ -64,7 +65,7 @@ export function buildOrderReceivedMessage(order: OrderMessageInput): string {
 
   if (order.customerEmail) lines.push(`*Correo:* ${order.customerEmail}`);
   lines.push(
-    `*Entrega:* ${order.deliveryMethod === "domicilio" ? "Domicilio" : "Recoger en tienda"}`
+    `*Entrega:* ${DELIVERY_METHOD_LABELS[order.deliveryMethod]}`
   );
   if (order.locationName) lines.push(`*Sede:* ${order.locationName}`);
   if (order.address) lines.push(`*Dirección:* ${order.address}`);
@@ -87,8 +88,10 @@ export function buildOrderReceivedMessage(order: OrderMessageInput): string {
   if (order.deliveryMethod === "domicilio") {
     lines.push(
       "",
-      `_El domicilio se cotiza aparte. Aplica para productos desde ${formatCOP(DELIVERY_MINIMUM_SUBTOTAL)}; fuera de Bogotá o Soacha se cotiza transportadora._`
+      `_El domicilio en Bogotá y Soacha se cotiza aparte. Aplica para pedidos de productos que superen ${formatCOP(DELIVERY_MINIMUM_SUBTOTAL)}._`
     );
+  } else if (order.deliveryMethod === "transportadora") {
+    lines.push("", "_El costo del envío por transportadora se informa en la cotización._");
   }
 
   lines.push(
@@ -110,7 +113,7 @@ export function buildOperationalOrderAlert(order: OrderMessageInput): string {
 
   if (order.customerEmail) lines.push(`Correo: ${order.customerEmail}`);
   lines.push(
-    `Entrega: ${order.deliveryMethod === "domicilio" ? "Domicilio" : "Recoger en tienda"}`
+    `Entrega: ${DELIVERY_METHOD_LABELS[order.deliveryMethod]}`
   );
   if (order.locationName) lines.push(`Sede: ${order.locationName}`);
   if (order.address) lines.push(`Dirección: ${order.address}`);
@@ -188,7 +191,7 @@ export function buildStructuredQuoteMessage(
   lines.push(
     "",
     "*Datos de entrega*",
-    `*Modalidad:* ${order.delivery_method === "domicilio" ? "Domicilio" : "Recoger en tienda"}`
+    `*Modalidad:* ${DELIVERY_METHOD_LABELS[order.delivery_method]}`
   );
   if (order.location_name_snapshot) lines.push(`*Sede:* ${order.location_name_snapshot}`);
   if (order.address) lines.push(`*Dirección:* ${order.address}`);
@@ -209,12 +212,12 @@ export function buildStructuredQuoteMessage(
     }
   }
 
-  if (order.delivery_method === "domicilio") {
+  if (hasDeliveryAddress(order.delivery_method)) {
     lines.push(
       "",
       "*Resumen de valores*",
       `Productos: ${formatQuotePrice(subtotal)}`,
-      `Domicilio: ${formatQuotePrice(deliveryFee)}`,
+      `${DELIVERY_METHOD_LABELS[order.delivery_method]}: ${formatQuotePrice(deliveryFee)}`,
       `*Total: ${formatQuotePrice(total)}*`
     );
   } else {
@@ -286,7 +289,7 @@ export function buildOrderCrmNote(order: {
     `Correo: ${order.customerEmail || "No informado"}`,
     `Cédula: ${order.customerCedula}`,
     "",
-    `Entrega: ${order.deliveryMethod === "domicilio" ? "Domicilio" : "Recoger en tienda"}`,
+    `Entrega: ${DELIVERY_METHOD_LABELS[order.deliveryMethod]}`,
   ];
 
   if (order.locationName) lines.push(`Sede: ${order.locationName}`);

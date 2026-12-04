@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Pencil, Save, UserRound, X } from "lucide-react";
 import { updateOrderCustomer } from "@/actions/orders";
 import { useToast } from "@/components/ui/Toast";
+import { DELIVERY_METHOD_LABELS, hasDeliveryAddress } from "@/lib/types";
 import type { OrderWithItems } from "@/lib/types";
 
 export function OrderCustomerEditor({ order }: { order: OrderWithItems }) {
@@ -22,6 +23,7 @@ export function OrderCustomerEditor({ order }: { order: OrderWithItems }) {
   const [addressDetails, setAddressDetails] = useState(order.address_details ?? "");
   const [city, setCity] = useState(order.city ?? "");
   const [department, setDepartment] = useState(order.department ?? "");
+  const shipsToAddress = hasDeliveryAddress(order.delivery_method);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -32,11 +34,11 @@ export function OrderCustomerEditor({ order }: { order: OrderWithItems }) {
       customerCedula,
       customerPhone,
       customerEmail,
-      address: order.delivery_method === "domicilio" ? address : undefined,
-      neighborhood: order.delivery_method === "domicilio" ? neighborhood : undefined,
-      addressDetails: order.delivery_method === "domicilio" ? addressDetails : undefined,
-      city: order.delivery_method === "domicilio" ? city : undefined,
-      department: order.delivery_method === "domicilio" ? department : undefined,
+      address: shipsToAddress ? address : undefined,
+      neighborhood: shipsToAddress ? neighborhood : undefined,
+      addressDetails: shipsToAddress ? addressDetails : undefined,
+      city: shipsToAddress ? city : undefined,
+      department: shipsToAddress ? department : undefined,
     });
     setSaving(false);
 
@@ -107,7 +109,7 @@ export function OrderCustomerEditor({ order }: { order: OrderWithItems }) {
               <input type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-brand" />
             </label>
 
-            {order.delivery_method === "domicilio" ? (
+            {shipsToAddress ? (
               <>
                 <label className="text-xs font-medium text-slate-600 sm:col-span-2">
                   Dirección
@@ -122,12 +124,12 @@ export function OrderCustomerEditor({ order }: { order: OrderWithItems }) {
                   <textarea required rows={3} value={addressDetails} onChange={(event) => setAddressDetails(event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-brand" />
                 </label>
                 <label className="text-xs font-medium text-slate-600">
-                  Ciudad
-                  <input value={city} onChange={(event) => setCity(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-brand" />
+                  Ciudad o municipio
+                  <input required={order.delivery_method === "transportadora"} value={city} onChange={(event) => setCity(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-brand" />
                 </label>
                 <label className="text-xs font-medium text-slate-600">
                   Departamento
-                  <input value={department} onChange={(event) => setDepartment(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-brand" />
+                  <input required={order.delivery_method === "transportadora"} value={department} onChange={(event) => setDepartment(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-brand" />
                 </label>
               </>
             ) : null}
@@ -151,8 +153,8 @@ export function OrderCustomerEditor({ order }: { order: OrderWithItems }) {
           </div>
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Entrega</p>
-            <p className="mt-1 font-semibold text-slate-900">{order.delivery_method === "domicilio" ? "Domicilio" : "Recoger en tienda"}</p>
-            {order.delivery_method === "domicilio" ? (
+            <p className="mt-1 font-semibold text-slate-900">{DELIVERY_METHOD_LABELS[order.delivery_method]}</p>
+            {shipsToAddress ? (
               <>
                 <p className="mt-1 text-slate-600">{address || "Sin dirección"}</p>
                 {neighborhood ? <p className="text-slate-600">Barrio: {neighborhood}</p> : null}

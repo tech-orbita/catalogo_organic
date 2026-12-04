@@ -10,6 +10,7 @@ import { DATA_POLICY_PATH } from "@/lib/data-policy";
 import { DELIVERY_MINIMUM_SUBTOTAL } from "@/lib/messaging";
 import { createOrder } from "@/actions/orders";
 import { useToast } from "@/components/ui/Toast";
+import { DELIVERY_METHOD_LABELS, DELIVERY_METHODS, hasDeliveryAddress } from "@/lib/types";
 import type { DeliveryMethod, StoreLocation } from "@/lib/types";
 
 const PHONE_COUNTRIES = [
@@ -59,6 +60,7 @@ export function CheckoutForm({
     customerConfirmationSent: boolean;
   } | null>(null);
   const selectedLocation = locations.find((location) => location.id === locationId) ?? null;
+  const shipsToAddress = hasDeliveryAddress(deliveryMethod);
   const selectedPhoneCountry =
     PHONE_COUNTRIES.find((country) => country.iso === phoneCountryIso) ?? PHONE_COUNTRIES[0];
 
@@ -96,11 +98,11 @@ export function CheckoutForm({
       customerEmail: email,
       locationId: deliveryMethod === "recoger" ? selectedLocation?.id : undefined,
       deliveryMethod,
-      address: deliveryMethod === "domicilio" ? address : undefined,
-      neighborhood: deliveryMethod === "domicilio" ? neighborhood : undefined,
-      addressDetails: deliveryMethod === "domicilio" ? addressDetails : undefined,
-      city: deliveryMethod === "domicilio" ? city : undefined,
-      department: deliveryMethod === "domicilio" ? department : undefined,
+      address: shipsToAddress ? address : undefined,
+      neighborhood: shipsToAddress ? neighborhood : undefined,
+      addressDetails: shipsToAddress ? addressDetails : undefined,
+      city: shipsToAddress ? city : undefined,
+      department: shipsToAddress ? department : undefined,
       notes,
       privacyAccepted,
       items,
@@ -279,49 +281,44 @@ export function CheckoutForm({
 
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-[#545454]/80">Entrega</h2>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setDeliveryMethod("domicilio");
-                setLocationId("");
-                setError(null);
-              }}
-              className={clsx(
-                "rounded-lg border px-3 py-2.5 text-sm font-medium",
-                deliveryMethod === "domicilio"
-                  ? "border-brand bg-brand-light text-brand"
-                  : "border-[#cacaca] text-[#545454]/70"
-              )}
-            >
-              Domicilio
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setDeliveryMethod("recoger");
-                setError(null);
-              }}
-              className={clsx(
-                "rounded-lg border px-3 py-2.5 text-sm font-medium",
-                deliveryMethod === "recoger"
-                  ? "border-brand bg-brand-light text-brand"
-                  : "border-[#cacaca] text-[#545454]/70"
-              )}
-            >
-              Recoger en tienda
-            </button>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {DELIVERY_METHODS.map((method) => (
+              <button
+                key={method}
+                type="button"
+                aria-pressed={deliveryMethod === method}
+                onClick={() => {
+                  setDeliveryMethod(method);
+                  setError(null);
+                }}
+                className={clsx(
+                  "rounded-lg border px-3 py-2.5 text-sm font-medium",
+                  method === "transportadora" && "col-span-2 sm:col-span-1",
+                  deliveryMethod === method
+                    ? "border-brand bg-brand-light text-brand"
+                    : "border-[#cacaca] text-[#545454]/70"
+                )}
+              >
+                {DELIVERY_METHOD_LABELS[method]}
+              </button>
+            ))}
           </div>
 
-          {deliveryMethod === "domicilio" && (
+          {shipsToAddress && (
             <div className="space-y-3">
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs leading-5 text-amber-950">
-                <p className="font-semibold">Políticas de domicilio</p>
-                <ul className="mt-1 list-disc space-y-1 pl-4">
-                  <li>El pedido de productos debe superar {formatCOP(DELIVERY_MINIMUM_SUBTOTAL)}.</li>
-                  <li>El valor final del domicilio se informa en la cotización.</li>
-                  <li>Fuera de Bogotá o Soacha, el envío se cotiza aparte mediante transportadora.</li>
-                </ul>
+                {deliveryMethod === "domicilio" ? (
+                  <>
+                    <p className="font-semibold">Domicilio en Bogotá y Soacha</p>
+                    <ul className="mt-1 list-disc space-y-1 pl-4">
+                      <li>El pedido de productos debe superar {formatCOP(DELIVERY_MINIMUM_SUBTOTAL)}.</li>
+                      <li>El valor final del domicilio se informa en la cotización.</li>
+                      <li>Para otros destinos, selecciona Envío por transportadora.</li>
+                    </ul>
+                  </>
+                ) : (
+                  <p>Para destinos fuera de Bogotá. Te informaremos el costo del envío en la cotización.</p>
+                )}
               </div>
               <input
                 required
@@ -347,12 +344,14 @@ export function CheckoutForm({
               />
               <div className="grid grid-cols-2 gap-3">
                 <input
-                  placeholder="Ciudad"
+                  required={deliveryMethod === "transportadora"}
+                  placeholder="Ciudad o municipio"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   className="w-full rounded-lg border border-[#cacaca] px-3 py-2.5 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
                 />
                 <input
+                  required={deliveryMethod === "transportadora"}
                   placeholder="Departamento"
                   value={department}
                   onChange={(e) => setDepartment(e.target.value)}

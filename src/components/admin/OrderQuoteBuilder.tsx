@@ -9,6 +9,7 @@ import {
 } from "@/actions/orders";
 import { useToast } from "@/components/ui/Toast";
 import { formatCOP } from "@/lib/currency";
+import { DELIVERY_METHOD_LABELS, hasDeliveryAddress } from "@/lib/types";
 import type { OrderStatus, OrderWithItems } from "@/lib/types";
 
 export interface QuoteCatalogOption {
@@ -213,6 +214,8 @@ export function OrderQuoteBuilder({
   const initialDeliveryFee =
     order.quote_delivery_fee ?? Math.max(Number(order.total) - Number(order.subtotal), 0);
   const [deliveryFee, setDeliveryFee] = useState(String(initialDeliveryFee));
+  const shipsToAddress = hasDeliveryAddress(order.delivery_method);
+  const deliveryMethodLabel = DELIVERY_METHOD_LABELS[order.delivery_method];
   const [feedback, setFeedback] = useState<{
     kind: "success" | "warning" | "error";
     message: string;
@@ -237,13 +240,13 @@ export function OrderQuoteBuilder({
       }
     }
 
-    const parsedDeliveryFee = order.delivery_method === "domicilio" ? Number(deliveryFee) || 0 : 0;
+    const parsedDeliveryFee = shipsToAddress ? Number(deliveryFee) || 0 : 0;
     return {
       availableSubtotal,
       unavailableCount,
       total: availableSubtotal + parsedDeliveryFee,
     };
-  }, [deliveryFee, lines, order.delivery_method]);
+  }, [deliveryFee, lines, shipsToAddress]);
 
   function updateLine(id: string, patch: Partial<DraftQuoteLine>) {
     setLines((current) => current.map((line) => (line.id === id ? { ...line, ...patch } : line)));
@@ -309,9 +312,9 @@ export function OrderQuoteBuilder({
     const items = buildItems();
     if (!items) return;
 
-    const parsedDeliveryFee = order.delivery_method === "domicilio" ? Number(deliveryFee) : 0;
+    const parsedDeliveryFee = shipsToAddress ? Number(deliveryFee) : 0;
     if (!Number.isFinite(parsedDeliveryFee) || parsedDeliveryFee < 0) {
-      setFeedback({ kind: "error", message: "Ingresa un costo de domicilio válido." });
+      setFeedback({ kind: "error", message: "Ingresa un costo de envío válido." });
       return;
     }
 
@@ -390,7 +393,7 @@ export function OrderQuoteBuilder({
               Entrega
             </div>
             <p className="text-sm font-medium text-slate-900">
-              {order.delivery_method === "domicilio" ? "Domicilio" : "Recoger en tienda"}
+              {deliveryMethodLabel}
             </p>
             {order.location_name_snapshot ? (
               <p className="mt-1 text-sm text-slate-600">Sede: {order.location_name_snapshot}</p>
@@ -549,9 +552,9 @@ export function OrderQuoteBuilder({
 
         <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 md:grid-cols-[minmax(0,1fr)_260px] md:items-end">
           <div>
-            {order.delivery_method === "domicilio" ? (
+            {shipsToAddress ? (
               <label className="block max-w-xs text-xs font-medium text-slate-600">
-                Costo del domicilio
+                {order.delivery_method === "transportadora" ? "Costo del envío por transportadora" : "Costo del domicilio"}
                 <input
                   type="number"
                   min="0"
@@ -563,7 +566,7 @@ export function OrderQuoteBuilder({
                 />
               </label>
             ) : (
-              <p className="text-sm text-slate-600">Recogida en tienda, sin costo de domicilio.</p>
+              <p className="text-sm text-slate-600">Recogida en tienda, sin costo de envío.</p>
             )}
             {totals.unavailableCount > 0 ? (
               <p className="mt-2 text-xs font-medium text-red-700">
@@ -577,9 +580,9 @@ export function OrderQuoteBuilder({
               <dt>Subtotal disponible</dt>
               <dd>{formatCOP(totals.availableSubtotal)}</dd>
             </div>
-            {order.delivery_method === "domicilio" ? (
+            {shipsToAddress ? (
               <div className="flex justify-between gap-4 text-slate-600">
-                <dt>Domicilio</dt>
+                <dt>{deliveryMethodLabel}</dt>
                 <dd>{formatCOP(Number(deliveryFee) || 0)}</dd>
               </div>
             ) : null}

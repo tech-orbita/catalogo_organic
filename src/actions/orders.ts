@@ -7,7 +7,15 @@ import { normalizeCatalogName } from "@/lib/catalog-name";
 import { slugify } from "@/lib/slugify";
 import { canAccessOrders, getDashboardRole } from "@/lib/auth/access";
 import { ACCEPTANCE_REQUIRED_MESSAGE, canMoveToStatus, sendsToPreparation } from "@/lib/order-stages";
-import { isDirectNotificationLocation, notifyAcceptedQuote } from "@/lib/orders-group-notification";
+import {
+  belongsToJuly20,
+  getTaggedWhatsApp,
+  hasJuly20ContactTag,
+  isDirectNotificationLocation,
+  JULY_20_LOCATION,
+  notifyAcceptedQuote,
+  notifyOrderRecipient,
+} from "@/lib/orders-group-notification";
 import {
   CATALOG_CONTACT_COOKIE,
   verifyCatalogContactToken,
@@ -18,7 +26,6 @@ import {
   getCrmContactTags,
   syncCrmOrderCreatedOpportunities,
   syncCrmProductOpportunityStage,
-  triggerCrmNewOrderNotificationWorkflow,
   triggerCrmOrderConfirmationWorkflow,
   triggerCrmQuoteWorkflow,
   updateCrmContactById,
@@ -467,13 +474,9 @@ async function resolveCatalogSalesOrigin(
 
   try {
     const tags = await getCrmContactTags(contactId);
-    const whatsappTag = [...tags]
-      .reverse()
-      .find((tag) => /^wa\s*:/i.test(tag.trim()));
-    if (!whatsappTag) return { origin: fallback, warning: null };
-
-    const tagPhone = whatsappTag.replace(/^wa\s*:/i, "").trim();
-    const normalizedTagPhone = normalizePhoneForCrm(tagPhone);
+    const normalizedTagPhone = hasJuly20ContactTag(tags)
+      ? JULY_20_LOCATION.whatsapp
+      : getTaggedWhatsApp(tags);
     if (!normalizedTagPhone) return { origin: fallback, warning: null };
 
     const supabase = await createClient();
@@ -663,7 +666,7 @@ async function sendCreatedOrderNotifications(input: {
   orderNumber: number;
   customer: Omit<CreateOrderInput, "items">;
   location: ValidatedLocation | null;
-  salesOriginLabel: string;
+  salesOrigin: SalesOrigin;
   items: ResolvedOrderItem[];
   subtotal: number;
   sendCustomerConfirmation?: boolean;
@@ -681,7 +684,7 @@ async function sendCreatedOrderNotifications(input: {
     city: input.customer.city,
     department: input.customer.department,
     locationName: input.location?.name ?? null,
-    salesOriginLabel: input.salesOriginLabel,
+    salesOriginLabel: input.salesOrigin.label,
     notes: input.customer.notes,
     privacyAccepted: input.customer.privacyAccepted,
     items: input.items.map((item) => ({
@@ -710,47 +713,54 @@ async function sendCreatedOrderNotifications(input: {
     warnings.push("No se pudo enviar la confirmación porque el contacto no quedó sincronizado.");
   }
 
-  // Los envíos que llegan por la línea de una sede directa (20 de Julio) se
-  // avisan a esa sede; el resto va al centro logístico.
-  const shipsToAddress = hasDeliveryAddress(input.customer.deliveryMethod);
-  let directOriginLocation: { name: string; whatsapp_number: string } | null = null;
-  if (shipsToAddress && isDirectNotificationLocation(input.salesOriginLabel)) {
-    const supabase = await createClient();
-    const { data } = await supabase
-      .from("store_locations")
-      .select("name, whatsapp_number")
-      .eq("name", input.salesOriginLabel)
-      .maybeSingle();
-    if (data?.whatsapp_number) directOriginLocation = data;
-  }
-
-  const operationalRecipient = directOriginLocation
-    ? { name: `Sede ${directOriginLocation.name}`, phone: directOriginLocation.whatsapp_number }
-    : shipsToAddress
-      ? {
-          name: "Centro logístico domicilios",
-          phone: process.env.ORBITA_LOGISTICS_WHATSAPP_NUMBER?.trim() || "3508811341",
-        }
-      : input.location
-        ? { name: `Sede ${input.location.name}`, phone: input.location.whatsappNumber }
-        : null;
-
-  if (operationalRecipient) {
-    try {
-      const operationalContactId = await upsertCrmContact({
-        name: operationalRecipient.name,
-        phone: operationalRecipient.phone,
-        source: "Alertas operativas - catálogo virtual",
-      });
-      await triggerCrmNewOrderNotificationWorkflow(
-        operationalContactId,
-        buildOperationalOrderAlert(messageInput)
-      );
-    } catch (error) {
-      warnings.push(`No se pudo enviar el aviso operativo: ${errorMessage(error)}`);
+  try {
+    const july20 = await belongsToJuly20({
+      sales_origin_location_id: input.salesOrigin.locationId,
+      sales_origin_label: input.salesOrigin.label,
+      location_id: input.location?.id,
+      location_name_snapshot: input.location?.name,
+      location_whatsapp_snapshot: input.location?.whatsappNumber,
+      ghl_contact_id: input.contactId,
+    });
+    const shipsToAddress = hasDeliveryAddress(input.customer.deliveryMethod);
+    let directOriginLocation = july20
+      ? { name: JULY_20_LOCATION.name, whatsapp_number: JULY_20_LOCATION.whatsapp }
+      : null;
+    if (!directOriginLocation && shipsToAddress && isDirectNotificationLocation(input.salesOrigin.label)) {
+      const supabase = await createClient();
+      const { data, error } = await supabase
+        .from("store_locations")
+        .select("name, whatsapp_number")
+        .eq("name", input.salesOrigin.label)
+        .maybeSingle();
+      if (error) throw new Error("No se pudo verificar la sede de origen del pedido.");
+      directOriginLocation = data;
     }
-  } else {
-    warnings.push("No se pudo determinar el destinatario del aviso operativo.");
+
+    const operationalRecipient = directOriginLocation
+      ? { name: `Sede ${directOriginLocation.name}`, phone: directOriginLocation.whatsapp_number }
+      : shipsToAddress
+        ? {
+            name: "Centro logístico domicilios",
+            phone: process.env.ORBITA_LOGISTICS_WHATSAPP_NUMBER?.trim() || "3508811341",
+          }
+        : input.location
+          ? { name: `Sede ${input.location.name}`, phone: input.location.whatsappNumber }
+          : null;
+
+    if (operationalRecipient?.phone?.trim()) {
+      await notifyOrderRecipient(
+        operationalRecipient.name,
+        operationalRecipient.phone,
+        buildOperationalOrderAlert(july20
+          ? { ...messageInput, salesOriginLabel: JULY_20_LOCATION.name }
+          : messageInput)
+      );
+    } else {
+      warnings.push("No se pudo determinar el destinatario del aviso operativo.");
+    }
+  } catch (error) {
+    warnings.push(`No se pudo enviar el aviso operativo: ${errorMessage(error)}`);
   }
 
   return {
@@ -844,7 +854,7 @@ export async function createOrder(
     orderNumber: order.order_number,
     customer: customerInput,
     location: locationResult.location,
-    salesOriginLabel: salesOrigin.label,
+    salesOrigin,
     items: resolved.items,
     subtotal: rpcInput.p_subtotal,
   });
@@ -928,7 +938,7 @@ export async function createManualOrder(
     orderNumber: order.order_number,
     customer: customerInput,
     location,
-    salesOriginLabel: salesOrigin.label,
+    salesOrigin,
     items: resolved.items,
     subtotal: rpcInput.p_subtotal,
     sendCustomerConfirmation: false,

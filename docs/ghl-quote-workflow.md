@@ -115,7 +115,7 @@ El campo ya contiene un resumen compacto para que el cliente confirme nombre, te
 {{contact.notificacion_nuevo_pedido}}
 ```
 
-Para recoger, el destinatario es el contacto creado o actualizado con el WhatsApp de la sede. Para domicilio, es el contacto del centro logístico. El campo contiene cliente, teléfono, cédula, entrega, dirección separada por campos, productos, subtotal, notas y constancia de aceptación del tratamiento de datos.
+Para pedidos de 20 de Julio, el destinatario es el WhatsApp directo de esa sede. Para las otras sedes, los pedidos para recoger se avisan a la sede elegida y los envíos al centro logístico, salvo que tengan una sede configurada para recibirlos directamente. El campo contiene cliente, teléfono, cédula, entrega, dirección separada por campos, productos, subtotal, notas y constancia de aceptación del tratamiento de datos.
 
 Este workflow solo debe tener la acción `Send WhatsApp Message`: se activa con cada pedido nuevo, así que no puede publicar en el grupo de domicilios.
 
@@ -123,13 +123,11 @@ Este workflow solo debe tener la acción `Send WhatsApp Message`: se activa con 
 
 Cuando el asesor envía a preparación un pedido con la cotización aceptada se avisa a quien lo prepara, con el mismo formato de mensaje:
 
-- **Recoger:** la sede elegida, por el workflow `000. Notificar a la Sede`.
-- **Domicilio de un cliente que llegó por la línea de la sede 20 de Julio:** esa sede, por el mismo workflow. Las sedes directas se configuran con `ORBITA_DIRECT_NOTIFICATION_LOCATIONS` (por defecto `20 de julio`, separadas por coma).
-- **Resto de domicilios:** el grupo de WhatsApp de domicilios, por el workflow descrito abajo.
+- **20 de Julio:** el aviso va exclusivamente al **+57 350 881 1340** por `000. Notificar a la Sede`. Si el pedido no tiene sede guardada, se consulta el contacto y se reconoce con `sede 20 de julio` o con su etiqueta `wa: +573508811340`.
+- **Recoger en otra sede:** la sede elegida, por el mismo workflow.
+- **Otros envíos:** al grupo de WhatsApp de domicilios o a la sede cuando esté incluida en `ORBITA_DIRECT_NOTIFICATION_LOCATIONS`.
 
-El aviso de pedido nuevo sigue la misma regla: un domicilio que llega por la línea del 20 de Julio se avisa a esa sede en lugar del centro logístico.
-
-El aviso no sale al aceptar la cotización (ni cuando el cliente pulsa `Aprobar` ni cuando un asesor la confirma). Sale solo cuando el asesor revisa el pedido y pulsa **Enviar a preparación** en el dashboard, que lo pasa de `Cotización aceptada` a `Pedido listo`. En ese momento la aplicación guarda el mensaje en el campo `contact.notificacion_nuevo_pedido` del contacto del grupo y lo inscribe en un workflow aparte:
+El aviso sale cuando el asesor pulsa **Enviar a preparación** en el dashboard, que pasa el pedido de `Cotización aceptada` a `Pedido listo`. Si corresponde avisar al grupo, la aplicación guarda el mensaje en el campo `contact.notificacion_nuevo_pedido` del contacto del grupo y lo inscribe en un workflow aparte:
 
 - Sin trigger y con reingreso permitido.
 - Única acción: `Send WhatsApp Group Message`, mensaje `{{contact.notificacion_nuevo_pedido}}`, grupo `Domicilio Órganic`.
@@ -141,7 +139,7 @@ ORBITA_ORDERS_GROUP_CONTACT_ID=72jZuNAuZrzHccn5JWir
 ORBITA_CRM_ORDERS_GROUP_WORKFLOW_ID=a659c673-0886-4527-bc8e-f958de361e4a
 ```
 
-El aviso se envía antes de cambiar el estado: si falla, el pedido sigue en `Cotización aceptada`. `Pedido listo`, `Pedido enviado` y `Pedido entregado` solo se pueden marcar después de `Cotización aceptada`, así ningún pedido llega a despacho sin pasar por el grupo.
+El aviso se envía antes de cambiar el estado. Si falla el envío o la verificación de la sede, el pedido sigue en `Cotización aceptada`.
 
 ## 6. Continuar el flujo de cotización
 
@@ -168,7 +166,7 @@ Al inicio de cada rama añade una acción **Webhook** para que el dashboard camb
 
 La aplicación toma la cotización enviada más reciente de ese contacto. Con `aprobar` la marca `Cotización aceptada` (sin avisar a nadie todavía); con `rechazar` la marca `Cotización no aceptada`. Responde `{"matched": false}` si el contacto no tiene una cotización enviada pendiente (por ejemplo, un reintento).
 
-Las cotizaciones corregidas usan el workflow de reenvío, que no tiene botones: en ese caso el asesor marca la aceptación con el botón **Confirmar** de la lista de pedidos. En ambos casos el aviso al grupo sale después, con **Enviar a preparación**.
+Las cotizaciones corregidas usan el workflow de reenvío, que no tiene botones. En ese caso el asesor marca la aceptación con **Confirmar** en la lista de pedidos. En ambos casos el aviso operativo sale después, con **Enviar a preparación**.
 
 goGHL.ai documenta que el ID del `quick_reply` alimenta la rama correspondiente. Confirma en una prueba si el filtro del workflow expone el ID o el texto visible y selecciona el valor real que aparezca en el historial.
 

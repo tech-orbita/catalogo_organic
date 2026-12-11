@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  getCrmContactTags,
   normalizePhoneForCrm,
   triggerCrmNewOrderNotificationWorkflow,
   triggerCrmOrdersGroupWorkflow,
@@ -10,7 +11,11 @@ import type { DeliveryMethod, OrderQuoteItem } from "@/lib/types";
 
 /** Contacto de Órbita del grupo "Domicilio Órganic"; ORBITA_ORDERS_GROUP_CONTACT_ID lo reemplaza. */
 const DEFAULT_ORDERS_GROUP_CONTACT_ID = "72jZuNAuZrzHccn5JWir";
-const JULY_20_WHATSAPP = "+573508811340";
+export const JULY_20_LOCATION = {
+  id: "44b21ed6-fe8e-4469-8cbe-50de4bdb7694",
+  name: "20 de Julio",
+  whatsapp: "+573508811340",
+};
 // Instancia de logística (+57 350 881 1341) en GoGHL de Organic Nails.
 const LOGISTICS_WHATSAPP_OVERRIDE = "{ WA#3 }";
 
@@ -27,8 +32,10 @@ export interface AcceptedQuoteOrder {
   address_details?: string | null;
   city?: string | null;
   department?: string | null;
+  location_id?: string | null;
   location_name_snapshot?: string | null;
   location_whatsapp_snapshot?: string | null;
+  ghl_contact_id?: string | null;
   quote_message?: string | null;
   sales_origin_type?: "store_location" | "catalogo_virtual" | null;
   sales_origin_location_id?: string | null;
@@ -46,13 +53,49 @@ function normalizeLocationName(value: string) {
     .trim();
 }
 
+function isJuly20LocationName(name: string | null | undefined) {
+  const normalized = normalizeLocationName(name ?? "");
+  return normalized === "20 de julio" || normalized === "sede 20 de julio";
+}
+
+export function getTaggedWhatsApp(tags: string[]) {
+  const tag = tags.findLast((value) => /^wa\s*:/i.test(value.trim()));
+  return normalizePhoneForCrm(tag?.trim().replace(/^wa\s*:/i, "") ?? "");
+}
+
+export function hasJuly20ContactTag(tags: string[]) {
+  return tags.some((tag) => normalizeLocationName(tag) === "sede 20 de julio") ||
+    getTaggedWhatsApp(tags) === JULY_20_LOCATION.whatsapp;
+}
+
+export async function belongsToJuly20(order: Pick<
+  AcceptedQuoteOrder,
+  "sales_origin_location_id" | "sales_origin_label" | "location_id" |
+  "location_name_snapshot" | "location_whatsapp_snapshot" | "ghl_contact_id"
+>) {
+  if (
+    order.sales_origin_location_id === JULY_20_LOCATION.id ||
+    order.location_id === JULY_20_LOCATION.id ||
+    isJuly20LocationName(order.sales_origin_label) ||
+    isJuly20LocationName(order.location_name_snapshot) ||
+    normalizePhoneForCrm(order.location_whatsapp_snapshot ?? "", "57") === JULY_20_LOCATION.whatsapp
+  ) return true;
+
+  // La sede guardada tiene prioridad sobre las etiquetas actuales del cliente.
+  if (order.sales_origin_location_id || order.location_id ||
+      order.location_name_snapshot || !order.ghl_contact_id) return false;
+
+  return hasJuly20ContactTag(await getCrmContactTags(order.ghl_contact_id));
+}
+
 /**
  * Sedes que reciben sus pedidos directamente, también los envíos que
  * llegan por su línea. Por defecto, la sede 20 de Julio.
  */
 export function isDirectNotificationLocation(name: string | null | undefined) {
   if (!name) return false;
-  const configured = process.env.ORBITA_DIRECT_NOTIFICATION_LOCATIONS?.trim() || "20 de julio";
+  if (isJuly20LocationName(name)) return true;
+  const configured = process.env.ORBITA_DIRECT_NOTIFICATION_LOCATIONS?.trim() ?? "";
   const normalizedName = normalizeLocationName(name);
   return configured
     .split(",")
@@ -76,8 +119,12 @@ function describeOrderOrigin(order: AcceptedQuoteOrder) {
  * responder APROBAR o RECHAZAR. Si el pedido se aceptó sin cotización enviada, se
  * arma con el mismo formato a partir de lo solicitado.
  */
-async function buildAcceptedQuoteMessage(order: AcceptedQuoteOrder, supabase: SupabaseClient) {
-  const origin = `*Origen:* ${describeOrderOrigin(order)}`;
+async function buildAcceptedQuoteMessage(
+  order: AcceptedQuoteOrder,
+  supabase: SupabaseClient,
+  originLabel = describeOrderOrigin(order)
+) {
+  const origin = `*Origen:* ${originLabel}`;
   return `${ACCEPTED_QUOTE_HEADING}\n${origin}\n\n${await buildQuoteBody(order, supabase)}`;
 }
 
@@ -150,15 +197,15 @@ async function buildQuoteBody(order: AcceptedQuoteOrder, supabase: SupabaseClien
   );
 }
 
-async function notifyLocation(name: string, phone: string, message: string) {
+export async function notifyOrderRecipient(name: string, phone: string, message: string) {
   const destination = normalizePhoneForCrm(phone, "57");
   const contactId = await upsertCrmContact({
-    name: `Sede ${name}`,
+    name,
     phone: destination,
     source: "Alertas operativas - catálogo virtual",
   });
   // El contacto de 20 de Julio puede heredar una etiqueta wa: de otra sede.
-  const notification = destination === JULY_20_WHATSAPP
+  const notification = destination === JULY_20_LOCATION.whatsapp
     ? `${message}\n\n${LOGISTICS_WHATSAPP_OVERRIDE}`
     : message;
   await triggerCrmNewOrderNotificationWorkflow(contactId, notification);
@@ -167,7 +214,8 @@ async function notifyLocation(name: string, phone: string, message: string) {
 /**
  * Avisa quién debe preparar un pedido con cotización aceptada:
  * - Recoger: la sede elegida.
- * - Envío que llegó por la línea de una sede directa (20 de Julio): esa sede.
+ * - 20 de Julio: su WhatsApp directo, también si se identificó por etiquetas.
+ * - Envío de otra sede configurada como directa: esa sede.
  * - Resto de envíos: el grupo de WhatsApp de domicilios.
  * Devuelve a quién se avisó.
  */
@@ -175,6 +223,13 @@ export async function notifyAcceptedQuote(
   order: AcceptedQuoteOrder,
   supabase: SupabaseClient
 ): Promise<string> {
+  if (await belongsToJuly20(order)) {
+    const { name, whatsapp } = JULY_20_LOCATION;
+    const message = await buildAcceptedQuoteMessage(order, supabase, `Sede ${name}`);
+    await notifyOrderRecipient(`Sede ${name}`, whatsapp, message);
+    return `sede ${name}`;
+  }
+
   const message = await buildAcceptedQuoteMessage(order, supabase);
 
   if (order.delivery_method === "recoger") {
@@ -183,18 +238,22 @@ export async function notifyAcceptedQuote(
     if (!phone || !name) {
       throw new Error("El pedido para recoger no tiene una sede con WhatsApp para avisar.");
     }
-    await notifyLocation(name, phone, message);
+    await notifyOrderRecipient(`Sede ${name}`, phone, message);
     return `sede ${name}`;
   }
 
   if (order.sales_origin_location_id) {
-    const { data: origin } = await supabase
+    const { data: origin, error } = await supabase
       .from("store_locations")
       .select("name, whatsapp_number")
       .eq("id", order.sales_origin_location_id)
       .maybeSingle();
-    if (origin?.whatsapp_number && isDirectNotificationLocation(origin.name)) {
-      await notifyLocation(origin.name, origin.whatsapp_number, message);
+    if (error) throw new Error("No se pudo verificar la sede de origen del pedido.");
+    if (origin && isDirectNotificationLocation(origin.name)) {
+      if (!origin.whatsapp_number?.trim()) {
+        throw new Error(`La sede ${origin.name} no tiene un WhatsApp para avisar.`);
+      }
+      await notifyOrderRecipient(`Sede ${origin.name}`, origin.whatsapp_number, message);
       return `sede ${origin.name}`;
     }
   }
